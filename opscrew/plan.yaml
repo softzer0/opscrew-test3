@@ -17,7 +17,8 @@ app:
   build:
     builder: generated-dockerfile
     chosen: auto
-    reason: OpsCrew has a Dockerfile for Next.js with npm, which builds a small image that runs as a non-root user.
+    reason: OpsCrew has a Dockerfile for Next.js with npm, which builds a small
+      image that runs as a non-root user.
     runtime:
       language: node
       version: "22"
@@ -63,7 +64,7 @@ services:
     server: data
     replica:
       server: standby
-      maxSlotWalKeepGb: 4
+      maxSlotWalKeepGb: 1
     options:
       logins: separate
     variable: DATABASE_URL
@@ -132,17 +133,20 @@ codeChanges:
   - id: dockerfile
     kind: dockerfile
     path: Dockerfile
-    reason: The app has no Dockerfile; OpsCrew adds a production Dockerfile for the detected stack that runs as a non-root user.
+    reason: The app has no Dockerfile; OpsCrew adds a production Dockerfile for the
+      detected stack that runs as a non-root user.
     status: applied
   - id: dockerignore
     kind: dockerignore
     path: .dockerignore
-    reason: Keeps .env files, git data and local build output out of the container image.
+    reason: Keeps .env files, git data and local build output out of the container
+      image.
     status: applied
   - id: health-endpoint
     kind: health-endpoint
     path: app/api/health/route.ts
-    reason: Add a /api/health endpoint that answers 200 OK without touching the database, so deploys can check the app started and roll back if not.
+    reason: Add a /api/health endpoint that answers 200 OK without touching the
+      database, so deploys can check the app started and roll back if not.
     status: applied
 infra:
   engine: auto
