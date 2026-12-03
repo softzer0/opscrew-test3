@@ -4,7 +4,7 @@ held=none
 if [[ "$MODE" == rollback && "${IMAGE:-}" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ && "${RUNNING:-}" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
 server_sh() {
   case "$1" in
-    standby) ssh -i "$RUNNER_TEMP/opscrew-servers/key" -o UserKnownHostsFile="$RUNNER_TEMP/opscrew-servers/known_hosts" -F "$RUNNER_TEMP/opscrew-servers/config" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 "deploy@${SERVER_HOST_STANDBY}" sh -s -- "${@:2}" ;;
+    data) ssh -i "$RUNNER_TEMP/opscrew-servers/key" -o UserKnownHostsFile="$RUNNER_TEMP/opscrew-servers/known_hosts" -F "$RUNNER_TEMP/opscrew-servers/config" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 "deploy@${SERVER_HOST_DATA}" sh -s -- "${@:2}" ;;
     *) return 1 ;;
   esac
 }
@@ -41,7 +41,7 @@ case "${1:-}" in
     exit 1 ;;
 esac
 REMOTE
-cat > "$RUNNER_TEMP/opscrew-rollback-standby.sh" <<'REMOTE'
+cat > "$RUNNER_TEMP/opscrew-rollback-data.sh" <<'REMOTE'
 APPS_DIR="${OPSCREW_APPS_DIR:-/srv/apps}"
 EDGE_DIR="${OPSCREW_EDGE_DIR:-/srv/edge}"
 set -eu
@@ -59,7 +59,7 @@ image_ref() {
 }
 OPSCREW_SNAPSHOT_FUNCTIONS=1 . ./snapshot.sh
 exec 7> .start.lock
-flock -w 900 7 || { echo '::error::A snapshot on the server standby kept the app'\''s start lock there for 15 minutes, so the rollback changed nothing there. Run opscrew rollback again.' >&2; exit 1; }
+flock -w 900 7 || { echo '::error::A snapshot on the server data kept the app'\''s start lock there for 15 minutes, so the rollback changed nothing there. Run opscrew rollback again.' >&2; exit 1; }
 mark() {
   (umask 077; printf 'target=%s\nsaved=%s\nchanged=%s\nchoice=%s\n' "$target" "$running" "$1" "$2" > .database.changed)
 }
@@ -72,7 +72,7 @@ changed() {
 case "${1:-}" in
   check)
     if [ "$#" -ne 2 ] || [ -z "$2" ] || ! image_ref "$2"; then
-      echo '::error::The rollback'\''s script on the server standby needs the image it goes back to, so nothing was changed there.' >&2
+      echo '::error::The rollback'\''s script on the server data needs the image it goes back to, so nothing was changed there.' >&2
       exit 1
     fi
     target="${2##*@sha256:}"
@@ -81,27 +81,27 @@ case "${1:-}" in
     read -r approved choice expiry kept < .rollback-database || true
     rm -f .rollback-database
     if [ "$approved" != "$target" ]; then
-      echo '::warning::The approval to change the data on the server standby on a rollback (.rollback-database there) is for another version, so OpsCrew removed it: this rollback keeps the data there as it is.' >&2
+      echo '::warning::The approval to change the data on the server data on a rollback (.rollback-database there) is for another version, so OpsCrew removed it: this rollback keeps the data there as it is.' >&2
       echo keep
       exit 0
     fi
     case "$choice" in snapshot) ;; *)
-      echo '::error::The one-time approval on the server standby (.rollback-database) names a choice it can'\''t carry out, so nothing was changed. Run opscrew rollback again.' >&2
+      echo '::error::The one-time approval on the server data (.rollback-database) names a choice it can'\''t carry out, so nothing was changed. Run opscrew rollback again.' >&2
       exit 1 ;;
     esac
     case "$expiry" in "" | *[!0-9]* | ???????????*) expiry=0 ;; esac
     if [ "$expiry" -le "$(date +%s)" ]; then
-      echo '::error::The one-time approval to change the data on the server standby on this rollback expired before the run started, so nothing was changed. Run opscrew rollback again.' >&2
+      echo '::error::The one-time approval to change the data on the server data on this rollback expired before the run started, so nothing was changed. Run opscrew rollback again.' >&2
       exit 1
     fi
     if [ "$choice" = snapshot ] && ! snapshot_complete "$target"; then
-      echo '::error::The snapshot this rollback was approved to restore is no longer complete on the server standby (in .snapshots), so the rollback changed nothing. Run opscrew rollback again to choose again.' >&2
+      echo '::error::The snapshot this rollback was approved to restore is no longer complete on the server data (in .snapshots), so the rollback changed nothing. Run opscrew rollback again to choose again.' >&2
       exit 1
     fi
     echo "$choice" ;;
   change)
     if [ "$#" -ne 4 ] || [ -z "$3" ] || [ -z "$4" ] || ! image_ref "$3" || ! image_ref "$4" || [ "${3##*@sha256:}" = "${4##*@sha256:}" ]; then
-      echo '::error::The rollback'\''s script on the server standby needs a choice, the image it goes back to and the one that runs, so nothing was changed there.' >&2
+      echo '::error::The rollback'\''s script on the server data needs a choice, the image it goes back to and the one that runs, so nothing was changed there.' >&2
       exit 1
     fi
     target="${3##*@sha256:}"
@@ -114,28 +114,28 @@ case "${1:-}" in
     mark 0 "$2"
     if ! snapshot_take "$running" release "$running" $parts; then
       rm -f .database.changed
-      printf '::error::OpsCrew could not save the data on the server standby before changing it (a copy failed, or the disk is too full), so the rollback changed nothing there. The output of the copies and restores stays on the server standby in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo >&2
+      printf '::error::OpsCrew could not save the data on the server data before changing it (a copy failed, or the disk is too full), so the rollback changed nothing there. The output of the copies and restores stays on the server data in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo >&2
       exit 1
     fi
     mark 1 "$2"
     if [ "$2" = migrations ]; then
-      echo 'OpsCrew saved the data on the server standby before the down migrations change it.' >&2
+      echo 'OpsCrew saved the data on the server data before the down migrations change it.' >&2
       exit 0
     fi
     if snapshot_restore "$target" $parts; then
-      echo "OpsCrew restored the data on the server standby from the snapshot taken $(cat .snapshots/"$target"/taken)." >&2
+      echo "OpsCrew restored the data on the server data from the snapshot taken $(cat .snapshots/"$target"/taken)." >&2
       exit 0
     fi
     if snapshot_restore "$running" $parts; then
       rm -f .database.changed
-      printf '::error::Restoring the snapshot on the server standby failed, so OpsCrew put its data back as it was before the rollback. The output of the copies and restores stays on the server standby in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo >&2
+      printf '::error::Restoring the snapshot on the server data failed, so OpsCrew put its data back as it was before the rollback. The output of the copies and restores stays on the server data in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo >&2
       exit 1
     fi
-    printf '::error::Restoring the snapshot on the server standby failed, and putting its data back as it was before the rollback failed too, so it may be partly changed. Its copy from before the rollback stays there in %s/.snapshots/%s. The output of the copies and restores stays on the server standby in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo "$running" "$APPS_DIR"/nextjs-postgres-demo >&2
+    printf '::error::Restoring the snapshot on the server data failed, and putting its data back as it was before the rollback failed too, so it may be partly changed. Its copy from before the rollback stays there in %s/.snapshots/%s. The output of the copies and restores stays on the server data in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo "$running" "$APPS_DIR"/nextjs-postgres-demo >&2
     exit 2 ;;
   marked)
     if [ "$#" -ne 3 ] || [ -z "$2" ] || [ -z "$3" ] || ! image_ref "$2" || ! image_ref "$3"; then
-      echo '::error::The rollback'\''s script on the server standby needs the image it goes back to and the one that ran before, so nothing was changed there.' >&2
+      echo '::error::The rollback'\''s script on the server data needs the image it goes back to and the one that ran before, so nothing was changed there.' >&2
       exit 1
     fi
     target="${2##*@sha256:}"
@@ -143,7 +143,7 @@ case "${1:-}" in
     if changed; then echo "marked $(sed -n 's/^choice=//p' .database.changed)"; else echo none; fi ;;
   back)
     if [ "$#" -ne 3 ] || [ -z "$2" ] || [ -z "$3" ] || ! image_ref "$2" || ! image_ref "$3"; then
-      echo '::error::The rollback'\''s script on the server standby needs the image it went back to and the one that ran before, so nothing was changed there.' >&2
+      echo '::error::The rollback'\''s script on the server data needs the image it went back to and the one that ran before, so nothing was changed there.' >&2
       exit 1
     fi
     target="${2##*@sha256:}"
@@ -154,13 +154,13 @@ case "${1:-}" in
     fi
     if snapshot_complete "$running" && snapshot_restore "$running" $(snapshot_parts "$running"); then
       rm -f .database.changed
-      echo 'OpsCrew put the data on the server standby back as it was before the rollback.' >&2
+      echo 'OpsCrew put the data on the server data back as it was before the rollback.' >&2
       exit 0
     fi
-    printf '::error::Putting the data on the server standby back as it was before the rollback failed, so it may be partly changed. Its copy from before the rollback stays there in %s/.snapshots/%s. The output of the copies and restores stays on the server standby in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo "$running" "$APPS_DIR"/nextjs-postgres-demo >&2
+    printf '::error::Putting the data on the server data back as it was before the rollback failed, so it may be partly changed. Its copy from before the rollback stays there in %s/.snapshots/%s. The output of the copies and restores stays on the server data in %s/.snapshots/snapshot.log (it can quote data, so it is not printed here).\n' "$APPS_DIR"/nextjs-postgres-demo "$running" "$APPS_DIR"/nextjs-postgres-demo >&2
     exit 1 ;;
   *)
-    echo '::error::The rollback'\''s script on the server standby knows only check, change, marked and back, so nothing was changed there.' >&2
+    echo '::error::The rollback'\''s script on the server data knows only check, change, marked and back, so nothing was changed there.' >&2
     exit 1 ;;
 esac
 REMOTE
@@ -171,7 +171,7 @@ if [[ "$held" != none ]]; then
   marked=()
   unknown=()
   kinds=""
-  for server in standby; do
+  for server in data; do
     answer="$(server_sh "$server" marked "$IMAGE" "$RUNNING" < "$RUNNER_TEMP/opscrew-rollback-$server.sh")" || answer=""
     case "$answer" in
       "marked snapshot" | "marked migrations") marked+=("$server"); kinds="$kinds $server:${answer#marked }" ;;
@@ -202,7 +202,7 @@ if [[ "$held" != none ]]; then
     for server in $left; do
       case " $kinds " in *" $server:migrations "*) kind=migrations ;; *) kind=snapshot ;; esac
       case "$server:$kind" in
-        standby:snapshot) commands="$commands \`opscrew restore $hex --only db\`" ;;
+        data:snapshot) commands="$commands \`opscrew restore $hex --only db\`" ;;
       esac
     done
     if [[ "$env" == "$IMAGE" ]]; then
