@@ -14,10 +14,8 @@ on:
       - "!.github/workflows/opscrew-preview*.yml"
       - "Dockerfile"
       - "opscrew/runtime/compose.yaml"
-      - "opscrew/runtime/services/**"
       - "opscrew/runtime/edge/**"
       - "opscrew/runtime/servers/data/compose.yaml"
-      - "opscrew/runtime/servers/standby/compose.yaml"
       - "opscrew/deploy-steps/**"
       - ".github/workflows/opscrew-deploy.yml"
       - "opscrew/secrets.sops.json"
@@ -85,8 +83,6 @@ jobs:
             text="Deploys of $KEY are paused since $since for a credential rotation's window: \`opscrew rotate\` with its services, or with \`--undo\`, ends it."
           elif [[ "$(field reason)" == postgres-rebuild ]]; then
             text="Deploys of $KEY are paused for a PostgreSQL upgrade. Resume the approved window with opscrew provision or cancel a staged upgrade with --cancel-postgres-rebuild."
-          elif [[ "$(field reason)" == promote ]]; then
-            text="Deploys of $KEY are paused since $since while a database's promotion is published; \`opscrew provision\` resumes them once the pull request is merged."
           else
             text="Deploys of $KEY are paused since $since while a service moves between the app's servers; \`opscrew provision\` resumes them."
           fi
@@ -323,52 +319,13 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.OPSCREW_SSH_PRIVATE_KEY }}
           OPSCREW_SERVER_DATA_KNOWN_HOSTS: ${{ secrets.OPSCREW_SERVER_DATA_KNOWN_HOSTS }}
-          OPSCREW_SERVER_STANDBY_KNOWN_HOSTS: ${{ secrets.OPSCREW_SERVER_STANDBY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d "$RUNNER_TEMP/opscrew-servers"
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/opscrew-servers/key"
           chmod 600 "$RUNNER_TEMP/opscrew-servers/key"
-          printf '%s\n' "$OPSCREW_SERVER_DATA_KNOWN_HOSTS" "$OPSCREW_SERVER_STANDBY_KNOWN_HOSTS" > "$RUNNER_TEMP/opscrew-servers/known_hosts"
+          printf '%s\n' "$OPSCREW_SERVER_DATA_KNOWN_HOSTS" > "$RUNNER_TEMP/opscrew-servers/known_hosts"
           : > "$RUNNER_TEMP/opscrew-servers/config"
-      - name: Update the services on the server standby
-        env:
-          HOST: ${{ secrets.OPSCREW_SERVER_STANDBY_HOST }}
-          OPSCREW_SERVICE_DB_ENV: ${{ secrets.OPSCREW_SERVICE_DB_ENV }}
-        run: |
-          set -euo pipefail
-          ssh_opts=(-i "$RUNNER_TEMP/opscrew-servers/key" -o UserKnownHostsFile="$RUNNER_TEMP/opscrew-servers/known_hosts" -F "$RUNNER_TEMP/opscrew-servers/config" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20)
-          ssh "${ssh_opts[@]}" "deploy@${HOST}" 'mkdir -p /srv/apps/nextjs-postgres-demo/services'
-          scp "${ssh_opts[@]}" opscrew/runtime/servers/standby/compose.yaml "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/compose.yaml"
-          scp -r "${ssh_opts[@]}" opscrew/runtime/services/db "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/services/"
-          printf '%s\n' "${OPSCREW_SERVICE_DB_ENV:-}" | ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/db.env'
-          ssh "${ssh_opts[@]}" "deploy@${HOST}" sh -s <<'REMOTE'
-          APPS_DIR="${OPSCREW_APPS_DIR:-/srv/apps}"
-          EDGE_DIR="${OPSCREW_EDGE_DIR:-/srv/edge}"
-          set -eu
-          cd "$APPS_DIR"/nextjs-postgres-demo
-          ids="$(docker compose ps -aq db)"
-          run_log="$(mktemp)"
-          answer="$(docker compose run --rm --no-deps -T --entrypoint sh db -c 'if [ -f /var/lib/postgresql/data/standby.signal ]; then echo copy; else echo none; fi' 2> "$run_log" < /dev/null)" && run_status=0 || run_status=$?
-          if [ "$run_status" -ne 0 ] || { [ "$answer" != copy ] && [ "$answer" != none ]; }; then
-            cat "$run_log" >&2
-            rm -f "$run_log"
-            echo 'OpsCrew could not check whether the standby db on the server standby holds a copy of its primary: docker compose run failed or gave no answer (above), so OpsCrew left it as it was. Fix the cause (the image'\''s pull, the server'\''s disk), then run the deploy again.' >&2
-            if [ "$run_status" -eq 0 ]; then run_status=1; fi
-            exit "$run_status"
-          fi
-          rm -f "$run_log"
-          if [ "$answer" = copy ]; then
-            if [ -n "$ids" ]; then docker update --restart=unless-stopped $ids > /dev/null; fi
-            docker compose up -d --no-deps --wait db
-            if ! docker compose port db 5432 > /dev/null 2>&1; then docker compose up -d --no-deps --force-recreate --wait db; fi
-          else
-            echo 'The standby db on the server standby holds no copy of its primary (no standby.signal in its data folder), so OpsCrew keeps it stopped. opscrew provision copies it; after a promotion, npx opscrew db replica rebuild does.'
-            if [ -n "$ids" ]; then docker update --restart=no $ids > /dev/null; fi
-            docker compose stop db
-          fi
-          if crontab -l 2> /dev/null | grep -q ' # opscrew-snapshots nextjs-postgres-demo$'; then crontab -l | grep -v ' # opscrew-snapshots nextjs-postgres-demo$' | crontab -; fi
-          REMOTE
       - name: Update the services on the server data
         env:
           HOST: ${{ secrets.OPSCREW_SERVER_DATA_HOST }}
@@ -391,7 +348,7 @@ jobs:
           fi
           ssh_opts=(-i ~/.ssh/opscrew -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20)
           ssh "${ssh_opts[@]}" "deploy@${HOST}" 'mkdir -p /srv/apps/nextjs-postgres-demo'
-          scp -r "${ssh_opts[@]}" opscrew/runtime/compose.yaml opscrew/runtime/services opscrew/runtime/edge "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/"
+          scp -r "${ssh_opts[@]}" opscrew/runtime/compose.yaml opscrew/runtime/edge "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/"
           printf '%s\n' "${OPSCREW_APP_ENV:-}" | ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/app.env'
           printf '%s\n' "${OPSCREW_RELEASE_DB_ENV}" | ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/release.db.env'
           ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/snapshot.sh.new && mv -f /srv/apps/nextjs-postgres-demo/snapshot.sh.new /srv/apps/nextjs-postgres-demo/snapshot.sh' <<'SNAPSHOT'

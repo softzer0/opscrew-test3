@@ -58,32 +58,6 @@ variable "data_delete_protection" {
   default     = true
 }
 
-variable "standby_location" {
-  description = "Hetzner Cloud location of the standby server."
-  type        = string
-}
-
-variable "standby_server_type" {
-  description = "Hetzner Cloud server type of the standby server."
-  type        = string
-}
-
-variable "standby_image" {
-  description = "Operating system image of the standby server."
-  type        = string
-}
-
-variable "standby_backups" {
-  description = "Hetzner automated backups of the standby server."
-  type        = bool
-}
-
-variable "standby_delete_protection" {
-  description = "Protect the standby server against accidental deletion and rebuilds; `opscrew destroy` passes false."
-  type        = bool
-  default     = true
-}
-
 variable "deploy_ssh_public_key" {
   description = "Public half of the deploy key."
   type        = string
