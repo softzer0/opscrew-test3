@@ -25,6 +25,12 @@
           "name": "data",
           "secret": "OPSCREW_CHECK_SERVER",
           "via": "github"
+        },
+        {
+          "id": "hetzner-nextjs-postgres-demo-standby",
+          "name": "standby",
+          "secret": "OPSCREW_CHECK_SERVER",
+          "via": "github"
         }
       ]
     }
