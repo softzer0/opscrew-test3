@@ -8,8 +8,9 @@ if [[ -n "$RUNNING" && ! "$RUNNING" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{6
   exit 1
 fi
 ssh_opts=(-i "$RUNNER_TEMP/opscrew-servers/key" -o UserKnownHostsFile="$RUNNER_TEMP/opscrew-servers/known_hosts" -F "$RUNNER_TEMP/opscrew-servers/config" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20)
-ssh "${ssh_opts[@]}" "deploy@${HOST}" 'mkdir -p /srv/apps/nextjs-postgres-demo'
+ssh "${ssh_opts[@]}" "deploy@${HOST}" 'mkdir -p /srv/apps/nextjs-postgres-demo/services'
 scp "${ssh_opts[@]}" opscrew/runtime/servers/data/compose.yaml "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/compose.yaml"
+scp -r "${ssh_opts[@]}" opscrew/runtime/services/db "deploy@${HOST}:/srv/apps/nextjs-postgres-demo/services/"
 printf '%s\n' "${OPSCREW_SERVICE_DB_ENV:-}" | ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/db.env'
 ssh "${ssh_opts[@]}" "deploy@${HOST}" 'umask 077 && cat > /srv/apps/nextjs-postgres-demo/snapshot.sh.new && mv -f /srv/apps/nextjs-postgres-demo/snapshot.sh.new /srv/apps/nextjs-postgres-demo/snapshot.sh' <<'SNAPSHOT'
 # OpsCrew's snapshots of nextjs-postgres-demo's data on the server data, generated from opscrew/plan.yaml; each deploy uploads it.
@@ -776,6 +777,21 @@ SELECT format('\''\'\'''\''GRANT SELECT, UPDATE ON LARGE OBJECT %s TO app_runtim
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner GRANT USAGE, SELECT ON SEQUENCES TO app_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner GRANT USAGE ON SCHEMAS TO app_runtime;
+COMMIT;'\'' | psql -X -q -v ON_ERROR_STOP=1 -U app -d app' < /dev/null > "$APPS_DIR"/nextjs-postgres-demo/init.log 2>&1); then
+    echo '::error::The one-time setup of the db service failed, so the new version was not started and the previous version keeps serving. The step'\''s output stays on the server data in '"$APPS_DIR"'/nextjs-postgres-demo/init.log (it can quote a key, so it is not printed here): fix the cause and push again. The steps already done are skipped.'
+    exit 1
+  fi
+fi
+if ! docker compose exec -T db 'sh' '-c' '[ "$(printf '\''%s\n'\'' '\''SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = '\''\'\'''\''replicator'\''\'\'''\'' AND rolcanlogin AND rolreplication AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls));'\'' | psql -X -q -v ON_ERROR_STOP=1 -U app -d app -At)" = t ]' < /dev/null > /dev/null 2>&1; then
+  if ! (umask 077; docker compose exec -T db 'sh' '-c' 'printf '\''%s\n'\'' '\''BEGIN;
+SET LOCAL log_statement = '\''\'\'''\''none'\''\'\'''\'';
+SET LOCAL log_min_error_statement = '\''\'\'''\''panic'\''\'\'''\'';
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = '\''\'\'''\''replicator'\''\'\'''\'') THEN RAISE EXCEPTION '\''\'\'''\''The role replicator already exists in db with other rights than OpsCrew gives it. Drop or rename it, then deploy again.'\''\'\'''\''; END IF;
+END $$;
+\getenv password OPSCREW_REPLICATOR_PASSWORD
+CREATE ROLE replicator LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD :'\''\'\'''\''password'\''\'\'''\'';
 COMMIT;'\'' | psql -X -q -v ON_ERROR_STOP=1 -U app -d app' < /dev/null > "$APPS_DIR"/nextjs-postgres-demo/init.log 2>&1); then
     echo '::error::The one-time setup of the db service failed, so the new version was not started and the previous version keeps serving. The step'\''s output stays on the server data in '"$APPS_DIR"'/nextjs-postgres-demo/init.log (it can quote a key, so it is not printed here): fix the cause and push again. The steps already done are skipped.'
     exit 1
