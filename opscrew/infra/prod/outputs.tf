@@ -42,5 +42,11 @@ output "extra_servers" {
       id   = module.server_data.server_id
       name = module.server_data.server_name
     }
+    standby = {
+      ipv4 = module.server_standby.ipv4_address
+      ipv6 = module.server_standby.ipv6_address
+      id   = module.server_standby.server_id
+      name = module.server_standby.server_name
+    }
   }
 }
