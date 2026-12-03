@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "intervalMinutes": 15,
+  "thresholds": {
+    "diskWarn": 85,
+    "diskHigh": 95,
+    "certDays": 14,
+    "tries": 3,
+    "retrySeconds": 30,
+    "timeoutSeconds": 10
+  },
+  "public": true,
+  "environments": [
+    {
+      "key": "nextjs-postgres-demo/prod",
+      "hosts": [],
+      "server": {
+        "id": "hetzner-nextjs-postgres-demo",
+        "secret": "OPSCREW_CHECK_SERVER",
+        "via": "github"
+      },
+      "extraServers": [
+        {
+          "id": "hetzner-nextjs-postgres-demo-data",
+          "name": "data",
+          "secret": "OPSCREW_CHECK_SERVER",
+          "via": "github"
+        }
+      ]
+    }
+  ]
+}
