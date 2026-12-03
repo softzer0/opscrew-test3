@@ -13,7 +13,7 @@ services:
       - -c
       - wal_log_hints=on
       - -c
-      - max_slot_wal_keep_size=4GB
+      - max_slot_wal_keep_size=1GB
       - -c
       - hba_file=/etc/opscrew/pg_hba.conf
     env_file:
