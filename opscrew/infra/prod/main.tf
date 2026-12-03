@@ -39,3 +39,22 @@ module "server_data" {
   ssh_key_id        = module.server.ssh_key_id
   check_key_line    = var.check_key_line
 }
+
+# The standby server: no web traffic, only its services on the private network.
+module "server_standby" {
+  source = "../modules/hetzner-vps"
+
+  name              = "${var.app_name}-standby"
+  location          = var.standby_location
+  server_type       = var.standby_server_type
+  image             = var.standby_image
+  backups           = var.standby_backups
+  delete_protection = var.standby_delete_protection
+  ssh_public_key    = var.deploy_ssh_public_key
+  ssh_allowed_cidrs = var.ssh_allowed_cidrs
+  labels            = { "managed-by" = "opscrew", app = var.app_name }
+  web               = false
+  wireguard_port    = 51820
+  ssh_key_id        = module.server.ssh_key_id
+  check_key_line    = var.check_key_line
+}
