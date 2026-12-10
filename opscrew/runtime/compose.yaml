@@ -35,7 +35,7 @@ services:
     networks:
       - internal
   app-proxy:
-    image: basecamp/kamal-proxy:v0.10.2@sha256:a686220c2aa42c4f9bbcfe851b1d21b2cedee0b5c389890c29d205282379da7c
+    image: basecamp/kamal-proxy:v0.10.3@sha256:0a66b4a1e719abd497c3bdcb15d9210882059688b67c4b7e76691201a785462e
     restart: unless-stopped
     volumes:
       - kamal-proxy-config:/home/kamal-proxy/.config/kamal-proxy
